@@ -1,151 +1,187 @@
-# Credit Risk Scoring — Home Credit Default Risk
+<div align="center">
 
-## Demo
+# Home Credit Default Risk: Cost-Aware Credit Scoring
 
-![Demo Aplikasi](reports/figures/demo.gif)
+**End-to-end credit risk model (CatBoost + SHAP) with a cost-based decision threshold, out-of-distribution guarding and a FastAPI scoring app.**
 
-*Demo di atas menunjukkan alur Mode Existing (lookup nasabah + prediksi + SHAP reasons) dan Mode Baru (form manual + hasil "Perlu Verifikasi Manual"). Dijalankan secara lokal — lihat [Bagian 9](#9-cara-menjalankan-project) untuk cara run sendiri.*
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![CatBoost](https://img.shields.io/badge/CatBoost-1.2-FFCC00)
+![SHAP](https://img.shields.io/badge/SHAP-0.51-8A2BE2)
+![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-1.9-F7931E?logo=scikitlearn&logoColor=white)
 
-## 1. Business Problem
+</div>
 
-Banyak orang, terutama populasi unbanked atau tanpa riwayat kredit yang cukup, kesulitan mendapatkan akses pinjaman dari lembaga keuangan formal. Populasi ini sering menjadi target pemberi pinjaman yang tidak dapat dipercaya karena minimnya data untuk menilai kelayakan kredit mereka.
+<div align="center">
+<img src="reports/figures/demo.gif" alt="Demo: existing-customer lookup with SHAP reasons, and new-applicant form locked to manual review" width="85%">
+<br><sub>Local demo of the FastAPI app: existing-customer mode (prediction + SHAP reasons + PDF report) and new-applicant mode (always routed to manual review).</sub>
+</div>
 
-Home Credit berupaya memperluas inklusi keuangan bagi populasi ini dengan memberikan pengalaman pinjaman yang aman dan positif. Namun, tantangan utamanya adalah membangun sistem yang dapat:
+---
 
-- Memastikan klien yang mampu membayar tidak ditolak (menghindari kehilangan bisnis dan memperluas akses keuangan).
-- Memastikan pinjaman diberikan dengan kalender pokok, jatuh tempo, dan pembayaran yang realistis, sehingga memberdayakan klien untuk sukses secara finansial.
-- Meminimalkan risiko gagal bayar (default) yang dapat merugikan perusahaan.
+## Highlights
 
-## 2. Data Science Problem
+- **ROC-AUC 0.7862** on a 61,503-row holdout set that was frozen before any modeling (stratified 80/20 split).
+- **14 models compared** with 5-fold cross-validation across three feature-engineering iterations (66 → 574 → 739 features); CatBoost v3 selected.
+- **Cost-based threshold 0.6669** instead of the default 0.5, derived from a 5:1 false-negative : false-positive cost ratio and computed **only from out-of-fold predictions** (never tuned on the holdout).
+- **Knows its own limits:** applicants with no credit history form a combination that appears in **0 of 307,511** training rows, so the app never auto-approves them and routes them to manual review.
+- **Explainable decisions:** top-5 SHAP reasons per prediction, translated into plain-language sentences for non-technical underwriters, plus a downloadable PDF report.
 
-Masalah bisnis ini diterjemahkan menjadi masalah klasifikasi biner: memprediksi probabilitas seorang pemohon akan mengalami kesulitan pembayaran (TARGET = 1) atau melunasi pinjaman dengan baik (TARGET = 0), berdasarkan data aplikasi, riwayat kredit eksternal, dan riwayat transaksi sebelumnya.
+---
 
-Project ini tidak hanya berfokus pada akurasi prediksi, tetapi juga pada interpretability — yaitu kemampuan menjelaskan mengapa seorang pemohon diprediksi berisiko tinggi atau rendah, sehingga hasilnya dapat digunakan sebagai business recommendation yang actionable bagi tim credit risk/underwriting.
+## 1. Problem
 
-## 3. Target Audiens
+Lenders lose money in two different ways:
 
-- Tim Credit Risk / Underwriting — menggunakan model untuk mendukung keputusan approval/rejection pinjaman.
-- Manajemen/Stakeholder non-teknis — membutuhkan penjelasan sederhana mengapa suatu keputusan diambil (melalui feature importance dan business recommendation).
-- Recruiter/Hiring Manager — sebagai portfolio yang menunjukkan kemampuan end-to-end data science: dari business understanding, EDA, feature engineering, modeling, hingga komunikasi hasil.
+| Error | What happens | Cost |
+|---|---|---|
+| **False negative** (approve someone who defaults) | Principal and interest are lost | High |
+| **False positive** (reject someone who would repay) | Potential interest is lost to a competitor | Lower |
 
-## 4. Tujuan Project
+Home Credit wants to extend credit to people with little or no formal credit history without letting default risk grow uncontrollably. The task is a binary classification problem: estimate the probability that an applicant will have payment difficulties (`TARGET = 1`), then turn that probability into a decision that reflects the unequal cost of the two errors.
 
-1. Membangun model klasifikasi untuk memprediksi probabilitas default pemohon pinjaman.
-2. Mengidentifikasi fitur-fitur paling berpengaruh terhadap risiko default (feature importance).
-3. Menyusun business recommendation yang dapat dijelaskan kepada stakeholder non-teknis mengenai faktor-faktor yang menyebabkan penolakan pinjaman.
+## 2. Approach
 
-## 5. Success Metrics
+```
+Kaggle tables (application, bureau, previous_application, installments, POS/cash, credit card)
+        │
+        ▼
+Cleaning ─► Feature engineering v1 → v2 → v3 (66 → 574 → 739 features, IV ranking + correlation checks)
+        │
+        ▼
+5-fold CV model comparison (14 models)  ─►  CatBoost v3
+        │
+        ▼
+Out-of-fold predictions ─► cost-based threshold (FN:FP = 5:1) ─► 0.6669
+        │
+        ▼
+Single blind evaluation on the frozen holdout (61,503 rows)
+        │
+        ▼
+FastAPI app: existing-customer mode (SHAP reasons, PDF)  |  new-applicant mode (manual review)
+```
 
-| Metrik | Alasan Pemilihan |
+## 3. Data
+
+[Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk/data) (Kaggle): 307,511 labelled applications plus the applicants' external bureau records, previous applications and repayment histories. Raw data is **not** included in this repository; download it from Kaggle into `data/raw/`.
+
+| File | Content |
 |---|---|
-| AUC-ROC | Metrik utama, sesuai kriteria evaluasi resmi kompetisi Kaggle; cocok untuk data yang sangat imbalanced antara kelas default dan tidak default. |
-| Precision & Recall (kelas minoritas) | Untuk memahami trade-off antara salah menolak pemohon layak vs salah menyetujui pemohon berisiko. |
-| Feature Importance (SHAP / permutation importance) | Untuk mendukung sisi interpretability dan business recommendation. |
+| `application_train.csv` | Main application data with `TARGET` |
+| `bureau.csv`, `bureau_balance.csv` | Credit history at other institutions |
+| `previous_application.csv` | Earlier applications at Home Credit |
+| `POS_CASH_balance.csv`, `credit_card_balance.csv`, `installments_payments.csv` | Monthly balances and instalment payments |
+| `HomeCredit_columns_description.csv` | Column dictionary (included in `data/raw/`) |
 
-## 6. Dataset
+## 4. Results
 
-Dataset yang digunakan adalah Home Credit Default Risk dari kompetisi resmi Kaggle:
-[https://www.kaggle.com/competitions/home-credit-default-risk/data](https://www.kaggle.com/competitions/home-credit-default-risk/data)
+### Final model on the frozen holdout set (CatBoost v3, threshold 0.6669)
 
-| File | Deskripsi |
+| Metric | Value |
 |---|---|
-| application_train.csv / application_test.csv | Data utama aplikasi pinjaman, termasuk kolom target TARGET. |
-| bureau.csv | Riwayat kredit klien dari institusi finansial lain. |
-| bureau_balance.csv | Data bulanan riwayat kredit dari bureau.csv. |
-| previous_application.csv | Riwayat aplikasi pinjaman sebelumnya di Home Credit. |
-| POS_CASH_balance.csv | Riwayat bulanan pinjaman POS/cash sebelumnya. |
-| credit_card_balance.csv | Riwayat saldo bulanan kartu kredit sebelumnya. |
-| installments_payments.csv | Riwayat pembayaran cicilan. |
-| HomeCredit_columns_description.csv | Deskripsi lengkap seluruh kolom di semua file. |
-
-## 7. Scope & Constraints
-
-- Tahap awal project akan berfokus pada application_train.csv dan application_test.csv, kemudian dilanjutkan dengan penggabungan tabel lain (bureau, previous_application, dll) pada tahap Feature Engineering.
-- Model yang dibangun bersifat dummy project untuk keperluan portfolio, bukan untuk digunakan dalam keputusan kredit nyata.
-
-## 8. Struktur Project
-Project-1-Home-Credit-Default-Risk-main/
-├── README.md
-├── pyproject.toml # Package config, agar src/ bisa di-import universal (pip install -e .)
-├── data/
-│ ├── raw/ # Dataset mentah dari Kaggle, tidak diubah
-│ └── processed/ # Hasil cleaning & feature engineering (v1-v3)
-├── notebooks/
-│ ├── 01_eda.ipynb
-│ ├── 02_cleaning.ipynb
-│ └── 11_evaluation.ipynb
-├── src/ # Package reusable: cleaning, feature engineering, modeling
-│ ├── _init_.py
-│ ├── config.py
-│ ├── cleaning.py
-│ ├── cleaning_auxiliary.py
-│ ├── features.py
-│ ├── features_v2.py
-│ ├── features_v3.py
-│ └── modeling/
-│ ├── _init_.py
-│ ├── train.py # CatBoostColumnSelector & training pipeline (versi lengkap)
-│ ├── predict.py
-│ └── evaluate.py
-├── models/
-│ └── catboost_v3/
-│ ├── catboost_v3_pipeline.joblib
-│ ├── catboost_v3_oof.csv
-│ ├── catboost_v3_config.json
-│ └── catboost_v3_metrics.json
-├── docs/
-│ └── explainability.md # Detail lengkap SHAP & interpretability model
-├── reports/
-│ └── figures/
-│ └── demo.gif # GIF demo aplikasi (lihat bagian atas README)
-├── FastAPI/ # Backend model serving (lihat FastAPI/README.md)
-│ ├── app/
-│ ├── modeling/ # Salinan minimal CatBoostColumnSelector, dibutuhkan joblib.load()
-│ ├── tests/
-│ └── requirements.txt
-└── requirements.txt
-
-
-## 9. Cara Menjalankan Project
-git clone <repo-url>
-cd credit-risk-scoring
-pip install -r requirements.txt
-pip install -e .
-
-
-Download dataset dari link Kaggle di atas, letakkan di `data/raw/`, lalu jalankan notebook secara berurutan mulai dari `01_eda.ipynb`.
-
-Untuk menjalankan backend API secara lokal, lihat instruksi lengkap di [`FastAPI/README.md`](FastAPI/README.md).
-
-## 10. Status Project
-
-**Tahap Data Science** (Problem Definition → Data Collection → Cleaning → EDA → Feature Engineering → Modeling → Evaluation): **SELESAI**.
-
-**Tahap Deployment**: Backend FastAPI untuk model serving sudah dibangun dan diuji **lengkap secara lokal** — 14/14 unit test schema passed, dan functional testing end-to-end (Mode Existing, Mode Baru, SHAP reasons, export PDF) semua berhasil tanpa error.
-
-Deployment publik sempat dicoba di dua platform (Vercel, lalu Hugging Face Spaces) namun dihentikan setelah menemui limitasi yang tidak sepadan untuk skala project dummy ini: bundle size serverless function Vercel (limit 500MB) tidak cukup untuk stack ML (`catboost`+`scikit-learn`+`pandas`+`shap`), dan Docker Space di Hugging Face kini memerlukan subscription berbayar. Keputusan diambil untuk memprioritaskan kualitas dokumentasi, testing lokal yang menyeluruh, dan demo visual (GIF di atas) — dibanding memaksakan hosting berbayar demi satu live link semata.
-
-**Tahap Documentation**: **SELESAI** — README dan dokumentasi explainability sudah disusun untuk keperluan portfolio.
-
-## 11. Model, Deployment & Explainability
-
-**Model final:** CatBoost v3 (pipeline tunggal, dipilih setelah dibandingkan dengan Logistic Regression, Random Forest, LightGBM, XGBoost, dan beberapa varian ensemble/stacking — lihat `notebooks/11_evaluation.ipynb` untuk perbandingan lengkap).
-
-**Hasil evaluasi pada holdout set** (61.503 baris, stratified 80/20 split, di-freeze sejak awal untuk mencegah data leakage):
-
-| Metrik | Nilai |
-|---|---|
-| ROC-AUC | 0.7862 |
-| PR-AUC | 0.2838 |
+| ROC-AUC | **0.7862** |
+| PR-AUC | 0.2838 (baseline default rate ≈ 0.081) |
 | Precision | 27.9% |
 | Recall | 44.6% |
-| F1-Score | 0.343 |
+| F1-score | 0.343 |
 
-**Threshold keputusan:** 0.6669 — dipilih menggunakan pendekatan cost-based (asumsi biaya False Negative : False Positive = 5:1), dihitung murni dari Out-of-Fold prediction, **tidak pernah** dioptimasi menggunakan holdout set.
+<p align="center">
+<img src="reports/figures/ROC%20Curve%20dan%20PR%20Curve%20Eval%20Kedua.png" alt="ROC and precision-recall curves on the holdout set" width="85%">
+</p>
 
-**Dua mode aplikasi di backend:**
-- **Mode Existing** — lookup nasabah dari data holdout demo, merepresentasikan kondisi ideal dengan seluruh 739 fitur tersedia.
-- **Mode Baru** — nasabah mengisi form manual tanpa histori kredit. Kombinasi data ini terbukti **out-of-distribution** (0 dari 307.511 baris training memiliki kombinasi identik), sehingga keputusan selalu dikunci ke **"Perlu Verifikasi Manual"**, tidak pernah auto-approve.
+### Model comparison (5-fold cross-validation on the development set)
 
-**Interpretability:** Model dijelaskan menggunakan SHAP (`TreeExplainer`) untuk setiap prediksi Mode Existing. Detail lengkap metodologi, contoh kasus nyata, dan keterbatasannya ada di [`docs/explainability.md`](docs/explainability.md).
+| Model | Features | CV ROC-AUC | CV PR-AUC |
+|---|---|---|---|
+| **CatBoost v3 (selected)** | 739 | **0.7829 ± 0.0020** | **0.2720** |
+| LightGBM v3 | 739 | 0.7810 ± 0.0020 | 0.2702 |
+| CatBoost v2 | 574 | 0.7795 ± 0.0021 | 0.2690 |
+| XGBoost v3 | 739 | 0.7777 ± 0.0023 | 0.2646 |
+| LightGBM v2 | 574 | 0.7775 ± 0.0019 | 0.2664 |
+| CatBoost v1 | 66 | 0.7594 ± 0.0016 | 0.2436 |
+| Logistic Regression | 66 | 0.7475 ± 0.0020 | 0.2248 |
+| Random Forest | 66 | 0.7441 ± 0.0021 | 0.2187 |
+| Decision Tree | 66 | 0.5388 ± 0.0052 | 0.0912 |
 
+Each feature-engineering iteration added measurable signal (CatBoost: 0.759 → 0.780 → 0.783). The full list of runs is in [`reports/model_summary.csv`](reports/model_summary.csv) and [`notebooks/11_evaluation.ipynb`](notebooks/11_evaluation.ipynb).
+
+### What drives the predictions (SHAP, holdout sample)
+
+<p align="center">
+<img src="reports/figures/Beeswarm%20Plot%20(Global%20Importance)%20Eval%20Kedua.png" alt="SHAP beeswarm plot of global feature importance" width="60%">
+</p>
+
+The three external credit scores (`EXT_SOURCE_2`, `EXT_SOURCE_3`, `EXT_SOURCE_1`) dominate, followed by annuity amount, employment length and instalment behaviour.
+
+## 5. Key Decisions
+
+**1. A threshold based on business cost, not 0.5.** A 0.5 cut-off silently assumes both errors cost the same. With a 5:1 cost ratio the optimal threshold, computed from out-of-fold predictions only, is **0.6669**. The holdout set was used once, blind, to confirm it.
+
+**2. Refusing to guess outside the data.** In new-applicant mode (manual form, no credit history, no external scores) the input combination appears in **0 of 307,511** training rows. A gradient-boosting model will still output a probability, but it has no empirical basis, so the app always returns **"Perlu Verifikasi Manual"** (manual verification required) for these applicants.
+
+**3. Explanations a credit officer can read.** Each existing-customer prediction lists up to five SHAP reasons (minimum 1.5% contribution), each rendered as a sentence such as *"40% of the applicant's previous credit applications were rejected, which increases risk."* Details: [`docs/explainability.md`](docs/explainability.md).
+
+## 6. Scoring App (FastAPI)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | Web interface |
+| `POST /predict/existing` | Score an existing customer by ID, with SHAP reasons |
+| `POST /predict/new` | Score a new applicant from a manual form (always manual review) |
+| `POST /predict/existing/report`, `POST /predict/new/report` | Download the result as a PDF |
+| `GET /health` | Health check |
+
+The app was tested end-to-end locally (both modes, SHAP reasons, PDF export) and ships with schema unit tests (`pytest`). Public hosting was tried on Vercel and Hugging Face Spaces but dropped: the ML stack exceeds Vercel's 500 MB function limit, and Docker Spaces now require a paid plan. See [`FastAPI/README.md`](FastAPI/README.md) to run it locally.
+
+## 7. Limitations
+
+- **Portfolio project**, not a production credit system; the 5:1 cost ratio is an explicit assumption, not a figure from a real lender.
+- **Fairness is not yet addressed:** `CODE_GENDER` is one of the 739 model features and appears among the top SHAP features. A fair-lending review (dropping or auditing protected attributes) is the next step before any real use.
+- SHAP reasons are only shown in existing-customer mode; new applicants are out of distribution and are routed to manual review instead.
+- The demo runs locally only (see Section 6).
+
+## 8. Project Structure
+
+```
+├── notebooks/            # 00 problem definition → 01 EDA → … → 11 final evaluation
+├── src/                  # Reusable package: cleaning, feature engineering v1–v3, modeling
+├── data/
+│   ├── raw/              # Kaggle data goes here (only the column dictionary is versioned)
+│   └── processed/        # Frozen holdout split, CV folds, feature metadata
+├── reports/
+│   ├── model_summary.csv # Cross-validation metrics for every model
+│   └── figures/          # EDA, evaluation and SHAP plots, demo GIF
+├── docs/                 # Explainability, project story and full process report (Indonesian)
+├── FastAPI/              # Scoring app: API, web UI, PDF reports, tests, model artifact
+├── build_demo_lookup.py  # Builds the demo customer lookup used by the app
+├── pyproject.toml
+└── requirements.txt
+```
+
+## 9. How to Run
+
+```bash
+git clone https://github.com/ddapppa/home-credit-default-risk.git
+cd home-credit-default-risk
+pip install -r requirements.txt
+pip install -e .
+```
+
+1. Download the Kaggle data into `data/raw/`.
+2. Run the notebooks in order, starting from `notebooks/01_Eda.ipynb`.
+3. To start the scoring app, follow [`FastAPI/README.md`](FastAPI/README.md).
+
+## 10. Tech Stack
+
+Python · pandas · scikit-learn · CatBoost · LightGBM · XGBoost · Optuna · SHAP · FastAPI · Pydantic · pytest
+
+## 11. Further Reading (Indonesian)
+
+- [`docs/storytelling.md`](docs/storytelling.md): the problem, approach and hard decisions, told as a story
+- [`docs/explainability.md`](docs/explainability.md): how SHAP reasons are produced and phrased
+- [`docs/process_report.md`](docs/process_report.md): full data-science process report
+
+## Author
+
+**Daffa Nayottama**
+[LinkedIn](https://www.linkedin.com/in/daffanayottama/) · [GitHub](https://github.com/ddapppa) · daffanayottama123@gmail.com

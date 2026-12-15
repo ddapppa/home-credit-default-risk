@@ -46,11 +46,11 @@ Godaan paling umum di sini adalah tetap menampilkan angka probabilitas itu seola
 
 Keputusan ini terasa kontra-intuitif dari sisi "showcase kemampuan model", karena secara teknis lebih mudah membiarkan model tetap memberi keputusan otomatis. Tapi dari sisi tanggung jawab produksi, ini keputusan yang lebih matang: **mengakui batas model sendiri lebih penting daripada terlihat lebih canggih**. Sistem kredit yang percaya diri berlebihan terhadap data yang tidak pernah dia lihat justru lebih berbahaya daripada sistem yang jujur bilang "saya tidak yakin, butuh manusia untuk cek ini".
 
-### 3.3 Fairness — Kenapa `CODE_GENDER` Tidak Dipakai sebagai Fitur
+### 3.3 Fairness — Pekerjaan yang Belum Selesai
 
-Satu keputusan kecil yang jarang disorot tapi sengaja saya ambil: kolom `CODE_GENDER` (jenis kelamin pemohon) tidak saya masukkan sebagai fitur prediktif, meskipun secara statistik kolom ini punya sedikit sinyal terhadap target.
+Ada satu hal yang perlu saya tulis jujur: kolom `CODE_GENDER` (jenis kelamin pemohon) **masih termasuk** dalam 739 fitur model final CatBoost v3. Di plot SHAP global (`reports/figures/`), kolom ini bahkan masuk lima fitur paling berpengaruh. Artinya, model saat ini **belum** memenuhi prinsip **fair lending** — praktik pemberian kredit yang tidak boleh mendiskriminasi berdasarkan atribut yang dilindungi secara hukum di banyak negara (gender, ras, dll).
 
-Alasannya bukan soal akurasi, tapi soal **fair lending** — praktik pemberian kredit yang tidak boleh mendiskriminasi berdasarkan atribut yang dilindungi secara hukum di banyak negara (gender, ras, dll). Model yang secara diam-diam belajar pola dari atribut seperti ini bisa menghasilkan keputusan yang secara teknis akurat tapi secara etis dan legal bermasalah. Untuk project yang mensimulasikan sistem kredit dunia nyata, saya anggap ini bukan detail teknis kecil — ini bagian dari desain sistem yang bertanggung jawab.
+Model yang belajar pola dari atribut seperti ini bisa menghasilkan keputusan yang secara teknis akurat tapi secara etis dan legal bermasalah. Karena itu saya mencatatnya terbuka sebagai keterbatasan, bukan menyembunyikannya. Langkah berikutnya: melatih ulang model tanpa `CODE_GENDER` (dan memeriksa fitur lain yang bisa menjadi *proxy* gender), lalu membandingkan selisih ROC-AUC serta perbedaan tingkat persetujuan antar kelompok gender. Untuk sistem kredit sungguhan, audit ini wajib dilakukan sebelum model dipakai.
 
 ## 4. Hasil — Apa yang Tercapai
 
@@ -64,11 +64,12 @@ Model final (CatBoost v3) diuji pada holdout set sebanyak 61.503 baris yang di-f
 | Recall | 44.6% |
 | F1-Score | 0.343 |
 
-Di luar angka-angka ini, tiga hal yang saya anggap paling bernilai dari seluruh project:
+Di luar angka-angka ini, dua hal yang saya anggap paling bernilai dari seluruh project:
 
 1. **Threshold keputusan yang berdasar rasio biaya bisnis nyata**, bukan default arbitrer 0.5, dan divalidasi tanpa data leakage
 2. **Sistem yang secara aktif mendeteksi dan menolak memprediksi skenario di luar jangkauan datanya sendiri**, alih-alih memaksa memberi jawaban
-3. **Pertimbangan fairness dijadikan bagian dari desain fitur**, bukan renungan belakangan
+
+Satu hal yang **belum** selesai adalah fairness: `CODE_GENDER` masih dipakai model (lihat 3.3), dan itu menjadi prioritas perbaikan berikutnya.
 
 Seluruh proses ini didukung backend FastAPI yang sudah diuji end-to-end secara lokal, dengan explainability lewat SHAP untuk setiap prediksi di Mode Existing — supaya setiap keputusan model bisa dijelaskan ke tim underwriting non-teknis, bukan cuma jadi angka misterius dari kotak hitam.
 

@@ -32,6 +32,7 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 notebooks/catboost_info/
+catboost_info/
 
 # ============================================
 # ENVIRONMENT & SECRETS

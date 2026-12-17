@@ -1,11 +1,19 @@
-# build_demo_lookup.py
-# Jalankan dari ROOT project Data Science (bukan dari folder FastAPI/):
-#   cd D:\Kerjaan\Home Creadit\Project-1-Home-Credit-Default-Risk-main
-#   conda activate Homecreadit
-#   python build_demo_lookup.py
+"""
+build_demo_lookup.py
 
-import sys
+Membuat FastAPI/app/data/demo_lookup.csv.gz: baris fitur nasabah HOLDOUT
+(test_ids) yang dipakai Mode Existing di aplikasi.
+
+Kolom = SK_ID_CURR + daftar fitur model di FastAPI/app/ml/model_metadata.json,
+jadi fitur yang tidak dipakai model (mis. CODE_GENDER) tidak ikut tersimpan.
+
+Jalankan dari root repo:
+    conda activate Homecreadit
+    python build_demo_lookup.py
+"""
+
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -13,27 +21,29 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-import config
-from modeling.train import load_featured_dataset, create_or_load_holdout_split
+import config  # noqa: E402
 
-print("Loading application_train_featured_v3.csv ...")
-df_v3 = load_featured_dataset(path=config.PROCESSED_DATA_DIR / "application_train_featured_v3.csv")
+MODEL_METADATA_PATH = PROJECT_ROOT / "FastAPI" / "app" / "ml" / "model_metadata.json"
+OUTPUT_PATH = PROJECT_ROOT / "FastAPI" / "app" / "data" / "demo_lookup.csv.gz"
 
-with open(config.PROCESSED_DATA_DIR / "feature_engineering_metadata_v3.json") as f:
-    metadata_v3 = json.load(f)
-feature_cols = metadata_v3["tree_features_v3"]
 
-print("Loading holdout_split.json (test_ids) ...")
-split = create_or_load_holdout_split(df_v3)
-holdout_df = df_v3[df_v3[config.ID_COLUMN].isin(split["test_ids"])].reset_index(drop=True)
+def main() -> None:
+    with open(MODEL_METADATA_PATH, encoding="utf-8") as f:
+        feature_cols = json.load(f)["features"]
+    with open(config.HOLDOUT_SPLIT_PATH, encoding="utf-8") as f:
+        test_ids = set(json.load(f)["test_ids"])
 
-output_cols = [config.ID_COLUMN] + feature_cols
-demo_lookup_df = holdout_df[output_cols].copy()
+    print("Loading application_train_featured_v3.csv ...")
+    output_cols = [config.ID_COLUMN] + feature_cols
+    df = pd.read_csv(config.PROCESSED_DATA_DIR / "application_train_featured_v3.csv", usecols=output_cols)
+    demo = df[df[config.ID_COLUMN].isin(test_ids)][output_cols].reset_index(drop=True)
 
-output_path = PROJECT_ROOT / "FastAPI" / "app" / "data" / "demo_lookup.parquet"
-output_path.parent.mkdir(parents=True, exist_ok=True)
-demo_lookup_df.to_parquet(output_path, index=False)
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    demo.to_csv(OUTPUT_PATH, index=False, compression="gzip")
 
-print(f"Selesai: {len(demo_lookup_df)} baris, {len(output_cols)} kolom")
-print(f"Disimpan ke: {output_path}")
-print(f"Contoh SK_ID_CURR yang bisa dites: {demo_lookup_df[config.ID_COLUMN].head(5).tolist()}")
+    print(f"Selesai: {len(demo):,} baris, {len(output_cols)} kolom -> {OUTPUT_PATH}")
+    print(f"Contoh SK_ID_CURR untuk dites: {demo[config.ID_COLUMN].head(5).tolist()}")
+
+
+if __name__ == "__main__":
+    main()

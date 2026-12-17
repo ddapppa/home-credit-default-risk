@@ -157,27 +157,6 @@ def check_dtype_consistency(df: pd.DataFrame, expected_numeric_cols: list) -> di
     return problems
 
 # Orkestrator: Menjalankan Semua Cek untuk Satu Tabel
-def run_quality_check(table_name: str, df: pd.DataFrame, parent_id_sets: dict) -> dict:
-    """
-    Menjalankan seluruh cek (profiling, duplikat, integritas referensial, sentinel,
-    negatif tidak logis, dtype) untuk SATU tabel, memakai konfigurasi dari TABLE_CONFIGS.
-    """
-    cfg = TABLE_CONFIGS[table_name]
-
-    report = {"profile": profile_table(df, table_name)}
-
-    referential_results = []
-    for child_col, parent_table in cfg["referential_checks"]:
-        parent_ids = parent_id_sets[parent_table]
-        referential_results.append(check_referential_integrity(df, child_col, parent_ids, parent_table))
-    report["referential_integrity"] = referential_results
-
-    report["sentinel_values"] = detect_sentinel_values(df, cfg["days_columns"])
-    report["illogical_negative_amounts"] = detect_illogical_negative_amounts(df, cfg["amount_columns"])
-    report["dtype_problems"] = check_dtype_consistency(df, cfg["amount_columns"] + cfg["days_columns"])
-
-    return report
-
 # Orkestrator: Menjalankan Semua Cek untuk Satu Tabel
 def run_quality_check(table_name: str, df: pd.DataFrame, parent_id_sets: dict) -> dict:
     """

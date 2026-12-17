@@ -2,10 +2,14 @@
 Layer explainability berbasis SHAP untuk memberi alasan spesifik di balik
 setiap prediksi Mode Existing (top faktor pendorong risiko naik/turun).
 
-PENTING:
+CATATAN:
 1. Hanya dipanggil untuk Mode Existing.
-2. CODE_GENDER dikecualikan dari tampilan (protected characteristic).
-3. Label TIDAK menyertakan kata sifat "tinggi"/"rendah" — nilai aktual
+2. Nilai SHAP dihitung langsung oleh CatBoost
+   (get_feature_importance(type="ShapValues")), hasilnya sama dengan
+   shap.TreeExplainer untuk model CatBoost, tanpa dependency `shap` di app.
+3. Model tidak memakai CODE_GENDER sama sekali (dikeluarkan saat training),
+   jadi tidak ada fitur yang perlu "disembunyikan" dari daftar alasan.
+4. Label TIDAK menyertakan kata sifat "tinggi"/"rendah" — nilai aktual
    fitur ditampilkan langsung (value_display), arah risiko sudah
    terwakili lewat pengelompokan (hijau/merah) di frontend.
 """
@@ -13,19 +17,16 @@ PENTING:
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import pandas as pd
-import shap
+from catboost import CatBoostClassifier, Pool
+
+from app.core.model_store import get_cat_features
 
 logger = logging.getLogger("home_credit_api")
 
 TOP_N_REASONS = 5
 MIN_CONTRIBUTION_PCT = 1.5
-
-EXCLUDED_FROM_DISPLAY = {
-    "CODE_GENDER",
-}
 
 RAW_FEATURE_LABELS_ID = {
     "EXT_SOURCE_1": "Skor riwayat kredit dari lembaga eksternal 1",
@@ -164,7 +165,9 @@ def _format_value(feature_name: str, value) -> str:
 
     if feature_name in CURRENCY_FEATURES:
         try:
-            return f"Rp {float(value):,.0f}".replace(",", ".")
+            # Nominal dari dataset Home Credit (Kaggle) tanpa satuan mata uang
+            # resmi, jadi sengaja TIDAK diberi label "Rp".
+            return f"{float(value):,.0f}".replace(",", ".")
         except (TypeError, ValueError):
             return str(value)
 
@@ -191,56 +194,30 @@ def _format_value(feature_name: str, value) -> str:
     return str(value)
 
 
-_explainer_cache: dict[int, Any] = {}
-
-
-def _get_explainer(model):
-    key = id(model)
-    if key not in _explainer_cache:
-        logger.info("Membangun SHAP TreeExplainer baru untuk model CatBoost v3.")
-        _explainer_cache[key] = shap.TreeExplainer(model)
-    return _explainer_cache[key]
-
-
 def get_shap_reasons(
-    pipeline,
+    model: CatBoostClassifier,
     features_df: pd.DataFrame,
     top_n: int = TOP_N_REASONS,
     min_contribution_pct: float = MIN_CONTRIBUTION_PCT,
 ) -> list[dict]:
-    preprocessor = pipeline.named_steps["preprocessor"]
-    model = pipeline.named_steps["model"]
+    pool = Pool(features_df, cat_features=get_cat_features())
+    # shape (n_rows, n_features + 1); kolom terakhir = expected value (base)
+    shap_matrix = model.get_feature_importance(data=pool, type="ShapValues")
+    row_shap = shap_matrix[0, :-1]
+    row_values = features_df.iloc[0]
 
-    X_transformed = preprocessor.transform(features_df)
-
-    explainer = _get_explainer(model)
-    shap_values = explainer.shap_values(X_transformed)
-    row_shap = shap_values[0] if getattr(shap_values, "ndim", 1) == 2 else shap_values
-
-    if hasattr(X_transformed, "columns"):
-        feature_names = list(X_transformed.columns)
-        row_values = X_transformed.iloc[0]
-    else:
-        feature_names = list(features_df.columns)
-        row_values = features_df.iloc[0]
-
-    total_abs = sum(abs(v) for v in row_shap) or 1.0
+    total_abs = float(sum(abs(v) for v in row_shap)) or 1.0
 
     contributions = []
-    for name, value in zip(feature_names, row_shap):
-        if name in EXCLUDED_FROM_DISPLAY:
-            continue
-
+    for name, value in zip(features_df.columns, row_shap):
         pct = (float(value) / total_abs) * 100
         if abs(pct) < min_contribution_pct:
             continue
 
-        raw_value = row_values[name] if name in row_values.index else None
-
         contributions.append({
             "feature": name,
             "label": get_feature_label(name),
-            "value_display": _format_value(name, raw_value),
+            "value_display": _format_value(name, row_values[name]),
             "direction": "menaikkan_risiko" if value > 0 else "menurunkan_risiko",
             "contribution_pct": round(pct, 1),
         })

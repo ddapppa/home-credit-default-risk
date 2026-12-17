@@ -1,23 +1,22 @@
-# Bagian 1 — Import dan konstanta housing. Enam nilai median dan tiga default kategorikal ini saya jadikan 
-# konstanta bernama dengan komentar sumbernya persis, supaya siapa pun yang baca kode (termasuk kamu sendiri 
-# 6 bulan lagi) tahu ini bukan angka ajaib.
-
-
-
 # FastAPI/app/core/feature_lookup.py
-import json
+"""
+Menyiapkan baris fitur untuk model:
+- Mode Existing: ambil baris histori dari demo_lookup.csv.gz (holdout set).
+- Mode Baru: bangun baris fitur dari isian form, sesuai rumus cleaning/feature
+  engineering di src/.
+
+Daftar dan urutan kolom selalu diambil dari model_metadata.json, bukan di-hardcode.
+"""
 import logging
 from datetime import date
-from functools import lru_cache
-
 
 import numpy as np
 import pandas as pd
 
-
-from app.schemas.applicant import ApplicantModeNew
 from app.core.config import get_settings
 from app.core.exceptions import SKIDNotFoundError
+from app.core.model_store import get_feature_columns
+from app.schemas.applicant import ApplicantModeNew
 
 
 logger = logging.getLogger("home_credit_api")
@@ -52,36 +51,31 @@ AGGREGATE_PREFIXES = ("BUREAU_", "BB_", "PREV_", "POS_", "CC_", "INSTAL_")
 # (bukan pola "informative missing" seperti housing).
 
 
-# Bagian 3 — Load metadata & pipeline lookup, di-cache supaya tidak dibaca ulang tiap request. 
-# tree_features_v3 dibaca dinamis dari file JSON, bukan hardcode 739 nama — sesuai keputusan kita sebelumnya.
-@lru_cache
-def load_tree_feature_columns() -> list[str]:
-    with open(settings.resolved_feature_metadata_path, "r", encoding="utf-8") as f:
-        metadata = json.load(f)
-    return metadata["tree_features_v3"]
-
-
-
+# Bagian 3 — Lookup Mode Existing. File dibaca sekali lalu di-index berdasarkan
+# SK_ID_CURR. Hanya kolom yang dipakai model yang dibaca (usecols), jadi kolom
+# lain di file (mis. CODE_GENDER) tidak pernah masuk ke memori aplikasi.
 _demo_lookup_df: pd.DataFrame | None = None
 
 
-def get_existing_applicant_features(sk_id_curr: int) -> pd.DataFrame:
+def load_demo_lookup() -> pd.DataFrame:
     global _demo_lookup_df
     if _demo_lookup_df is None:
-        # CATATAN PERUBAHAN (deployment Vercel): sumber data diganti dari
-        # demo_lookup.parquet ke demo_lookup.csv.gz supaya dependency
-        # `pyarrow` (~100MB) tidak perlu ikut di-deploy. Isi datanya identik,
-        # hanya format file dan cara baca yang berubah.
-        _demo_lookup_df = pd.read_csv(settings.resolved_demo_lookup_path, compression="gzip")
+        feature_cols = get_feature_columns()
+        df = pd.read_csv(
+            settings.resolved_demo_lookup_path,
+            compression="gzip",
+            usecols=["SK_ID_CURR", *feature_cols],
+        )
+        _demo_lookup_df = df.set_index("SK_ID_CURR")[feature_cols]
+        logger.info(f"Demo lookup dimuat: {len(_demo_lookup_df):,} nasabah holdout.")
+    return _demo_lookup_df
 
 
-    row = _demo_lookup_df[_demo_lookup_df["SK_ID_CURR"] == sk_id_curr]
-    if row.empty:
+def get_existing_applicant_features(sk_id_curr: int) -> pd.DataFrame:
+    lookup = load_demo_lookup()
+    if sk_id_curr not in lookup.index:
         raise SKIDNotFoundError(sk_id_curr)
-
-
-    feature_cols = load_tree_feature_columns()
-    return row[feature_cols].reset_index(drop=True)
+    return lookup.loc[[sk_id_curr]].reset_index(drop=True)
 
 
 
@@ -114,7 +108,6 @@ def _build_raw_application_map(applicant: ApplicantModeNew) -> dict:
 
     raw_map = {
         "NAME_CONTRACT_TYPE": applicant.name_contract_type,
-        "CODE_GENDER": applicant.code_gender,
         "FLAG_OWN_CAR": applicant.flag_own_car,
         "FLAG_OWN_REALTY": applicant.flag_own_realty,
         "CNT_CHILDREN": applicant.cnt_children,
@@ -149,12 +142,12 @@ def _build_raw_application_map(applicant: ApplicantModeNew) -> dict:
     return raw_map
 
 
-# Bagian 5 — Merangkai semua ke satu baris DataFrame 739 kolom. Untuk kolom agregasi v2/v3, 
+# Bagian 5 — Merangkai semua ke satu baris DataFrame sesuai daftar fitur model. Untuk kolom agregasi v2/v3, 
 # aturan _COUNT→0 dan lainnya→NaN diterapkan otomatis. Untuk kolom v1 yang tidak ada di raw_map 
 # (kemungkinan field yang terlewat dari analisis kita), sistem tidak crash — tapi mencatat warning 
 # supaya kamu tahu ada gap yang perlu ditambal.
 def build_new_applicant_features(applicant: ApplicantModeNew) -> pd.DataFrame:
-    feature_cols = load_tree_feature_columns()
+    feature_cols = get_feature_columns()
     raw_map = _build_raw_application_map(applicant)
 
 

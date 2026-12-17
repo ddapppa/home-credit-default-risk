@@ -10,7 +10,6 @@ def base_valid_payload():
     """Payload dasar yang PASTI valid untuk semua field wajib ApplicantModeNew."""
     return {
         "name_contract_type": "Cash loans",
-        "code_gender": "M",
         "flag_own_car": "N",
         "flag_own_realty": "Y",
         "name_type_suite": "Unaccompanied",

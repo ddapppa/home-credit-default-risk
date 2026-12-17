@@ -14,3 +14,4 @@ catboost_v3,catboost_v3_v1,done,tree,739,739,0.7829459493225499,0.00196468061576
 lightgbm_v3,lightgbm_v3_v1,done,tree,739,858,0.7810405681968924,0.0019807790457970283,0.2702073885837821,0.005313432216483999,245.4,162.45778894424438,42,models/lightgbm_v3/lightgbm_v3_pipeline.joblib,models/lightgbm_v3/lightgbm_v3_history.json,2026-09-02T08:57:22.113520+00:00
 xgboost_v3,xgboost_v3_v1,done,tree,739,858,0.7776690434150226,0.0022701890253880746,0.2646178539518301,0.005058309242133429,275.4,459.2259783744812,42,models/xgboost_v3/xgboost_v3_pipeline.joblib,models/xgboost_v3/xgboost_v3_history.json,2026-09-02T09:05:41.975687+00:00
 catboost_v3_final,holdout_eval_001,final_holdout,,,,,,,,,,,,,
+catboost_v4_nogender,catboost_v4_nogender_v1,done,tree,738,738,0.7810491808439808,0.0019612170312186816,0.27028661857665714,0.005496049008108154,654.8,866.0,42,models/catboost_v4_nogender/catboost_v4_nogender.cbm,reports/gender_fairness_comparison.json,2026-12-17T14:30:16+00:00

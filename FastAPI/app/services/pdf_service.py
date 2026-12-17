@@ -20,8 +20,7 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable,
 )
 
-MODEL_NAME = "CatBoost v3"
-MODEL_VERSION = "3.0"
+from app.core.model_store import get_model_name
 
 BRAND_COLOR = colors.HexColor("#0A2E5C")
 APPROVE_COLOR = colors.HexColor("#059669")
@@ -83,7 +82,7 @@ def build_prediction_pdf(mode: str, result: dict, sk_id_curr: int | None = None)
     ]
     if sk_id_curr:
         meta_rows.append(["SK_ID_CURR", str(sk_id_curr)])
-    meta_rows.append(["Model yang Digunakan", f"{MODEL_NAME} (versi {MODEL_VERSION})"])
+    meta_rows.append(["Model yang Digunakan", get_model_name()])
 
     meta_table = Table(meta_rows, colWidths=[65 * mm, 100 * mm])
     meta_table.setStyle(TableStyle([
@@ -123,7 +122,7 @@ def build_prediction_pdf(mode: str, result: dict, sk_id_curr: int | None = None)
     elements.append(Spacer(1, 6 * mm))
 
     proba = result.get("probability_default", 0) * 100
-    threshold = result.get("threshold", 0.6669) * 100
+    threshold = result["threshold"] * 100
     prob_table = Table([
         ["Probabilitas Risiko Gagal Bayar", f"{proba:.2f}%"],
         ["Ambang Batas Keputusan (Threshold)", f"{threshold:.2f}%"],

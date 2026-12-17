@@ -286,6 +286,33 @@ bukan begitu":
 | Threshold bukan 0,5 default | Data imbalance 8,07% + biaya kesalahan asimetris (FN jauh lebih mahal dari FP) |
 | Threshold ditentukan dari OOF, bukan holdout | Mencegah kebocoran data — holdout harus jadi ujian jujur di akhir, bukan alat tuning |
 | CatBoost v3 dipakai sendiri (bukan ensemble) untuk Deployment | Prioritas kesederhanaan dan kemudahan maintain untuk skala project portofolio |
+| Model deployment dilatih ulang tanpa `CODE_GENDER` (CatBoost v4) | Gender adalah atribut yang dilindungi; ROC-AUC holdout hanya turun 0,002, selisih TPR/FPR antar gender turun hampir setengah (lihat Bagian 9) |
+
+## 9. Tambahan: Retrain Tanpa `CODE_GENDER` (CatBoost v4)
+
+Setelah evaluasi v3, `CODE_GENDER` ternyata masuk lima fitur teratas SHAP.
+Model dilatih ulang **tanpa kolom itu** dengan protokol yang identik
+(`scripts/retrain_without_gender.py`): split holdout dan 5 fold CV yang sama,
+parameter yang sama (iterations 1000 + early stopping 100, learning rate 0,05,
+`scale_pos_weight` dari development set, seed 42), dan threshold cost-based
+FN:FP = 5:1 dari prediksi OOF. Skrip yang sama juga menghitung ulang model v3
+dan mereproduksi angka lamanya persis (threshold 0,6669, ROC-AUC 0,7862),
+jadi perbandingannya apel-ke-apel.
+
+| | v3 (739 fitur, dengan gender) | v4 (738 fitur, tanpa gender) |
+|---|---|---|
+| CV ROC-AUC | 0,7829 ± 0,0020 | 0,7810 ± 0,0020 |
+| Threshold (OOF, FN:FP = 5:1) | 0,6669 | 0,6527 |
+| Holdout ROC-AUC | 0,7862 | 0,7842 |
+| Holdout PR-AUC | 0,2838 | 0,2830 |
+| Holdout Precision / Recall | 0,279 / 0,446 | 0,269 / 0,457 |
+| Selisih approval rate P − L (holdout) | 8,1 poin | 5,2 poin |
+| Selisih TPR P − L (holdout) | −13,3 poin | −7,0 poin |
+| Selisih FPR P − L (holdout) | −6,5 poin | −3,8 poin |
+
+Angka lengkap per gender (holdout dan OOF): `reports/gender_fairness_comparison.json`.
+Model v4 disimpan dalam format native CatBoost (`.cbm`) beserta
+`model_metadata.json`, dan menjadi model yang dipakai aplikasi FastAPI.
 
 ---
 

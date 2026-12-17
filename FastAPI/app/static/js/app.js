@@ -2,7 +2,6 @@ const API_BASE = "";
 
 const FIELD_LABELS = {
   name_contract_type: "Jenis Kontrak",
-  code_gender: "Jenis Kelamin",
   flag_own_car: "Status Kepemilikan Mobil",
   own_car_age: "Usia Mobil",
   flag_own_realty: "Status Kepemilikan Rumah/Tanah",

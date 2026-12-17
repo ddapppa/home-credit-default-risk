@@ -387,29 +387,6 @@ def aggregate_cv_metrics(fold_metrics: list) -> dict:
     return aggregated
 
 
-def retrain_on_full_development(
-    df: pd.DataFrame,
-    split: dict,
-    feature_list: list,
-    target_column: str,
-    preprocessor_builder,
-    model_factory,
-    id_column: str = config.ID_COLUMN,
-) -> Pipeline:
-    """Fit satu Pipeline (preprocessor+model) pada SELURUH development set. Dipanggil setelah CV selesai."""
-    dev_ids = split["development_ids"]
-    dev_df = df[df[id_column].isin(dev_ids)]
-
-    X_dev = dev_df[feature_list]
-    y_dev = dev_df[target_column].values
-
-    pipeline = Pipeline([
-        ("preprocessor", preprocessor_builder(feature_list)),
-        ("model", model_factory()),
-    ])
-    pipeline.fit(X_dev, y_dev)
-    return pipeline
-
 # Orchestrator: train_logistic_regression
 # Ini fungsi tipis — hanya memanggil fungsi-fungsi di atas dalam urutan yang benar, 
 # tidak berisi logika CV/fit sendiri.

@@ -466,32 +466,6 @@ mengantisipasi data inference/test di masa depan yang mungkin punya nilai 0,
 bukan karena data training saat ini bermasalah."""
 
 
-def create_credit_goods_features(df):
-    """
-    Buat dua fitur turunan dari AMT_CREDIT dan AMT_GOODS_PRICE untuk menangkap
-    "pinjaman tambahan di luar harga barang":
-
-    - AMT_CREDIT_MINUS_GOODS_PRICE: selisih absolut, menangkap besaran nominal
-      kredit yang melebihi harga barang (bisa jadi biaya tambahan/asuransi/dsb).
-    - AMT_CREDIT_TO_GOODS_RATIO: rasio, menangkap proporsi kredit relatif
-      terhadap harga barang (misal rasio 1.2 berarti kredit 20% lebih besar
-      dari harga barang).
-
-    Pembagian dilakukan terhadap AMT_GOODS_PRICE yang sudah diganti 0 -> NaN
-    (division by zero safety), bukan karena data training saat ini punya
-    nilai 0 (sudah diverifikasi tidak ada), tapi sebagai antisipasi data
-    inference di masa depan. Kolom original TIDAK di-overwrite.
-    """
-    df = df.copy()
-
-    df["AMT_CREDIT_MINUS_GOODS_PRICE"] = df["AMT_CREDIT"] - df["AMT_GOODS_PRICE"]
-
-    safe_goods_price = df["AMT_GOODS_PRICE"].replace(0, np.nan)
-    df["AMT_CREDIT_TO_GOODS_RATIO"] = df["AMT_CREDIT"] / safe_goods_price
-
-    return df
-
-
 # 10. Feature Creation - Selisih & Rasio AMT_CREDIT vs AMT_GOODS_PRICE
 """AMT_CREDIT dan AMT_GOODS_PRICE dipertahankan keduanya di Section 7 karena
 beda makna bisnis (jumlah pinjaman vs harga barang). Verifikasi di notebook

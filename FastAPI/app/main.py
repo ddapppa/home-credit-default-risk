@@ -1,4 +1,3 @@
-#  Import semua layer yang sudah dibuat.
 # FastAPI/app/main.py
 import logging
 from contextlib import asynccontextmanager
@@ -12,14 +11,13 @@ from fastapi.templating import Jinja2Templates
 from app.core.config import get_settings
 from app.core.logging_config import setup_logging
 from app.core.exceptions import register_exception_handlers, ModelNotLoadedError
-from app.core.feature_lookup import load_tree_feature_columns
-from app.services.prediction_service import load_pipeline
+from app.core.model_store import get_decision_threshold, get_model_name, load_model, load_model_metadata
 from app.api.predict import router as predict_router
 
 settings = get_settings()
 
 # Bagian 2 — lifespan: apa yang terjadi saat startup dan shutdown. Ini bagian paling
-# penting untuk keandalan aplikasi: pipeline model dan metadata fitur dipaksa dimuat 
+# penting untuk keandalan aplikasi: model dan metadata fitur dipaksa dimuat 
 # saat startup, bukan ditunda sampai request pertama datang. Kalau ada yang gagal 
 # (file tidak ketemu, versi library tidak cocok), aplikasi akan gagal start dengan 
 # error yang jelas di log — jauh lebih baik daripada error muncul mendadak saat user 
@@ -31,9 +29,9 @@ async def lifespan(app: FastAPI):
     logger.info(f"Starting {settings.app_name} v{settings.app_version} ({settings.environment})")
 
     try:
-        load_pipeline()
-        load_tree_feature_columns()
-        logger.info("Pipeline dan metadata fitur siap. Aplikasi ready menerima request.")
+        load_model_metadata()
+        load_model()
+        logger.info("Model dan metadata siap. Aplikasi ready menerima request.")
     except ModelNotLoadedError as e:
         logger.error(f"STARTUP GAGAL: {e.message}")
         raise
@@ -82,12 +80,19 @@ templates = Jinja2Templates(directory=APP_DIR / "templates")
 @app.get("/", tags=["frontend"])
 async def index(request: Request):
     return templates.TemplateResponse(
+        request,
         "index.html",
-        {"request": request, "app_name": settings.app_name, "threshold": settings.decision_threshold},
+        {"app_name": settings.app_name, "threshold": get_decision_threshold()},
     )
 
 
 @app.get("/health", tags=["monitoring"])
 async def health_check():
-    return {"status": "ok", "environment": settings.environment, "app_version": settings.app_version}
+    return {
+        "status": "ok",
+        "environment": settings.environment,
+        "app_version": settings.app_version,
+        "model": get_model_name(),
+        "decision_threshold": get_decision_threshold(),
+    }
 

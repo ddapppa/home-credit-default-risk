@@ -98,7 +98,8 @@ class ApplicantModeExisting(BaseModel):
 class ApplicantModeNew(BaseModel):
     # --- Kategorikal ---
     name_contract_type: Literal["Cash loans", "Revolving loans"]
-    code_gender: Literal["M", "F"]
+    # Jenis kelamin sengaja TIDAK diminta: model dilatih tanpa CODE_GENDER
+    # (lihat scripts/retrain_without_gender.py dan docs/storytelling.md).
     flag_own_car: Literal["Y", "N"]
     flag_own_realty: Literal["Y", "N"]
     name_type_suite: NameTypeSuite
@@ -261,7 +262,7 @@ class ReasonItem(BaseModel):
 class PredictionResponse(BaseModel):
     mode: Literal["existing", "new"]
     probability_default: float = Field(..., ge=0.0, le=1.0)
-    threshold: float = 0.6669
+    threshold: float = Field(..., ge=0.0, le=1.0)
     keputusan: Literal["APPROVE", "REVIEW/REJECT"]
     disclaimer: Optional[str] = None
     reasons: Optional[List[ReasonItem]] = None  # <- BARU, hanya terisi untuk Mode Existing
